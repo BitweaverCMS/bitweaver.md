@@ -104,25 +104,48 @@ After `$gBitUser` is loaded:
 ## Apache Log Integration
 
 ```php
-if( function_exists('apache_note') ) {
-    apache_note( 'bw_login', $gBitUser->getField('login', '-') );
+if( PHP_SAPI !== 'cli' ) {
+    $bwLogin = $gBitUser->getField('login', '-');
+    if( function_exists('apache_note') ) {
+        apache_note( 'bw_login', $bwLogin );
+    }
+    header( 'X-BW-Login: ' . $bwLogin );
 }
 ```
 
-Sets the Apache note `bw_login` on every PHP request after the user is loaded.
-Used in the LogFormat as `%{bw_login}n`. Anonymous users produce `'-'`.
+Sets the Bitweaver login on every PHP request after the user is loaded. Anonymous
+users produce `'-'`. Skipped entirely for CLI scripts.
 
-The `function_exists` guard makes this safe under PHP-FPM (where `apache_note`
-is not available); under PHP-FPM the field will always show `'-'`.
+**Mechanism:** PHP sets the `X-BW-Login` response header. Apache copies it to the
+internal note `BW_Login` via `Header always note X-BW-Login BW_Login`, then strips
+the header from the client response via `Header always unset X-BW-Login`. The note
+is logged as `%{BW_Login}n`. This works under both mod_php and PHP-FPM.
 
-Corresponding LogFormat entry (in `inc_app_env.txt`):
+Under mod_php, `apache_note('bw_login', ...)` is also set (harmless; not logged).
+
+**Why not `apache_note()` alone:** `apache_note()` is a mod_php-only function.
+Under PHP-FPM (the current server configuration) it is unavailable, silently
+skipping the log entry.
+
+**Why not `%{X-BW-Login}o` directly:** Apache's `mod_log_config` captures
+response headers after `mod_headers` output filters have run, so
+`Header always unset` would remove the header before it could be logged.
+The `note` action in `mod_headers` copies the value into the note table before
+the unset, making it available to the logger.
+
+**nginx equivalent:** PHP sets `X-BW-Login`; nginx logs it as
+`$sent_http_x_bw_login` and strips it with `fastcgi_hide_header X-BW-Login`.
+
+Corresponding LogFormat entry (in `inc_app_env.txt` and `inc_bookpreview_net.txt`):
 
 ```
-LogFormat "%V %h %{bw_login}n %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-agent}i\" \"%{Cookie}n\""  combinedcookie
+LogFormat "%V %h %{BW_Login}n %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-agent}i\" \"%{Cookie}n\""  combinedcookie
+Header always note X-BW-Login BW_Login
+Header always unset X-BW-Login
 ```
 
-Static assets (CSS, images, JS) served by Apache without invoking PHP will also
-show `'-'` for `%{bw_login}n` — expected and correct.
+Requests not handled by PHP (static assets, `mod_pagespeed_beacon`, etc.) will
+show `'-'` for `%{BW_Login}n` — expected and correct.
 
 ---
 
