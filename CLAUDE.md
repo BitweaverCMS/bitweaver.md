@@ -446,6 +446,21 @@ git submodule status
 Commits are the user's sole responsibility. Provide a draft commit message
 only if the user explicitly asks for one.
 
+When the user explicitly requests a commit, always use the single `-m` flag
+form — **never** a heredoc or `$(cat <<'EOF'...EOF)` wrapper:
+
+```bash
+git commit -m "Short summary line
+
+Optional body paragraph.
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>"
+```
+
+The `Bash(git *)` allowlist rule in developer settings matches on the first
+token of the command. Heredoc-wrapped commits (`git commit -m "$(cat <<'EOF'
+..."`) can fail to match and trigger an unnecessary permission prompt.
+
 ---
 
 ## Analysis Output Format
