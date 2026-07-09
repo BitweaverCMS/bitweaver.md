@@ -443,6 +443,15 @@ git branch -a
 git submodule status
 ```
 
+### Staging: never use `git add -A` or `git add .`
+
+Deployment repos contain **symlinks to proprietary code** in other submodules.
+`git add -A` and `git add .` will silently stage those symlinks and push
+proprietary partner names to public GitHub mirrors.
+
+**Always stage with `git add -u`** (modified tracked files only) or by naming
+specific files explicitly. Never use `-A` or `.` in a deployment repo.
+
 Commits are the user's sole responsibility. Provide a draft commit message
 only if the user explicitly asks for one.
 
