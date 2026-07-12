@@ -172,3 +172,29 @@ CSS and JS overrides use `$gBitThemes->overrideCss()` /
 Modules are `.tpl` files (prefixed `mod_`) in `<package>/modules/`. If a
 sibling `.php` file exists with the same name, the resource plugin executes
 it first to populate Smarty variables before rendering the template.
+
+---
+
+## Temp Directory — TEMP_PKG_PATH
+
+`TEMP_PKG_PATH` is the correct constant for a writable per-site temp path that is
+shared across all php-fpm workers in the running service instance.
+
+Defined in `kernel/includes/config_defaults_inc.php`:
+
+```php
+define( 'TEMP_PKG_PATH', sys_get_temp_dir().'/php/'.$_SERVER['HTTP_HOST'].'/' );
+```
+
+- Uses `HTTP_HOST`, not `SERVER_NAME` — these can differ under some VirtualHost configs.
+- The directory is created by `BitSystem::defineTempDir()` during bootstrap, so it
+  always exists by the time package code runs.
+- Under `PrivateTmp=true` (standard on OL/RHEL php-fpm.service), `sys_get_temp_dir()`
+  resolves to the service's private `/tmp` namespace — shared across all workers in the
+  same service instance, automatically cleared on service restart. This makes it safe
+  and correct for cross-worker coordination (e.g. `flock()`).
+
+**Do not use `$gBitSystem->getDefaultTempDir()`** for any cross-worker filesystem
+operation. That method returns `sys_get_temp_dir().'/bitweaver/'.$_SERVER['SERVER_NAME'].'/'`
+— a different path that the framework never creates. `fopen()` against it will fail
+silently, especially when error-suppressed with `@`.
