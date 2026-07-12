@@ -116,10 +116,9 @@ if( PHP_SAPI !== 'cli' ) {
 Sets the Bitweaver login on every PHP request after the user is loaded. Anonymous
 users produce `'-'`. Skipped entirely for CLI scripts.
 
-**Mechanism:** PHP sets the `X-BW-Login` response header. Apache copies it to the
-internal note `BW_Login` via `Header always note X-BW-Login BW_Login`, then strips
-the header from the client response via `Header always unset X-BW-Login`. The note
-is logged as `%{BW_Login}n`. This works under both mod_php and PHP-FPM.
+**Mechanism:** PHP sets the `X-BW-Login` response header. Apache logs it via
+`%{X-BW-Login}o` in the LogFormat. The header is visible in client responses
+(minor; username is not a secret).
 
 Under mod_php, `apache_note('bw_login', ...)` is also set (harmless; not logged).
 
@@ -127,11 +126,13 @@ Under mod_php, `apache_note('bw_login', ...)` is also set (harmless; not logged)
 Under PHP-FPM (the current server configuration) it is unavailable, silently
 skipping the log entry.
 
-**Why not `%{X-BW-Login}o` directly:** Apache's `mod_log_config` captures
-response headers after `mod_headers` output filters have run, so
-`Header always unset` would remove the header before it could be logged.
-The `note` action in `mod_headers` copies the value into the note table before
-the unset, making it available to the logger.
+**Why not `Header always note` + `Header always unset`:** The `note` action in
+`mod_headers` was added in Apache 2.4.7. RHEL7 ships Apache 2.4.6 and rejects
+`Header always note` at startup with `AH00526: first argument must be 'add',
+'set', 'append', 'merge', 'unset', 'echo', 'edit', or 'edit*'`. Additionally,
+if `Header always unset X-BW-Login` is present, `mod_log_config` captures the
+response headers after mod_headers has run, so the header is already gone and
+`%{X-BW-Login}o` would log `'-'`.
 
 **nginx equivalent:** PHP sets `X-BW-Login`; nginx logs it as
 `$sent_http_x_bw_login` and strips it with `fastcgi_hide_header X-BW-Login`.
@@ -139,9 +140,7 @@ the unset, making it available to the logger.
 Corresponding LogFormat entry (in `inc_app_env.txt` and `inc_bookpreview_net.txt`):
 
 ```
-LogFormat "%V %h %{BW_Login}n %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-agent}i\" \"%{Cookie}n\""  combinedcookie
-Header always note X-BW-Login BW_Login
-Header always unset X-BW-Login
+LogFormat "%V %h %{X-BW-Login}o %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-agent}i\" \"%{Cookie}n\""  combinedcookie
 ```
 
 Requests not handled by PHP (static assets, `mod_pagespeed_beacon`, etc.) will
