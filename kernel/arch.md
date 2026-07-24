@@ -160,3 +160,83 @@ session handling and certain web-only checks are skipped in package setup files.
 Documented in `$BW_ROOT/core/arch.md`. The kernel `setup_inc.php` constructs
 `$gBitSystem` via `BitSystem::loadSingleton()`. By the time any page controller
 runs, `$gBitSystem` is fully ready.
+
+---
+
+## Smarty 4 — registering classes for templates
+
+Under Smarty 4, templates may call static methods and constants only for classes
+that have been registered with `$gBitSmarty->registerClass()`. Bitweaver centralises
+that in **`BitBase`** (`kernel/includes/classes/BitBase.php`).
+
+### Preferred API: `BitBase::registerForSmarty()`
+
+```php
+// Register the class that was called (late static binding)
+BasePrintProduct::registerForSmarty();
+
+// Optional alias (rare)
+SomeClass::registerForSmarty( 'TemplateAlias' );
+```
+
+- **Idempotent** — a static memo (`BitBase::$sSmartyRegistered`) avoids repeat work.
+- **Safe early** — no-ops if `$gBitSmarty` is not ready yet; a later call succeeds.
+- Uses late static binding (`static::class`), so `Child::registerForSmarty()`
+  registers `Child`, not `BitBase`.
+
+### Two call sites
+
+| When | How | Use for |
+|------|-----|---------|
+| **Automatic** | `BitBase::__construct()` ends with `static::registerForSmarty()` | Any class that is actually constructed on the request (e.g. `BitUser`, `CommerceProduct`, leaf product types) |
+| **Require-time** | After the class definition in the class file: `MyClass::registerForSmarty();` | Abstract or static-helper classes used in templates **without** being instantiated |
+
+**Require-time is required** when a template names a class that may never be
+`new`’d on that page. Example: the dashboard product list uses
+`new CommerceProduct()` + `getList()` hashes, but the template calls
+`{BasePrintProduct::hasClientPreview($id)}`. Constructor-only registration of
+`BasePrintProduct` never runs; the class file must call
+`BasePrintProduct::registerForSmarty()` after the closing `}` of the class
+(and the file must be `require`’d before display — e.g. via `print_setup_inc.php`).
+
+Registering a **parent** does **not** expose a **child** name in templates.
+Each class name that appears as `{ClassName::…}` must be registered under that name.
+
+### Template convention
+
+```smarty
+{BitUser::getDisplayNameFromHash($userHash)}
+{BasePrintProduct::hasClientPreview($prod.products_id)}
+{assign var=x value=BasePrintProduct::hasClientPreview($prod.products_id)}
+```
+
+**Prefer** `{ClassName::method(...)}` for class statics.
+
+### Related helpers (keep scoped)
+
+| Helper | Role |
+|--------|------|
+| `registerForSmarty()` | **Canonical** — class statics / constants in templates |
+| `registerSmartyClass( $alias, $class )` | Low-level alias → class string; prefer `registerForSmarty()` |
+| `registerSmartyFunction( $name, $callable )` | **Pipe modifiers only** — free functions or first-arg wrappers (`{$x\|abbreviate_gravity}`). Do **not** use this as the primary path for class methods |
+
+`BitSmarty` still registers `BitBase` itself at Smarty construction so core
+static helpers on `BitBase` are always available.
+
+### Checklist for authors
+
+1. Put template-visible APIs on a real class as **static methods** (or constants).
+2. Ensure `registerForSmarty()` runs **before** the first template compile/render that names that class:
+   - Instantiated on every relevant request → constructor auto-path is enough.
+   - Abstract / list-page static helper → **file-end** `ClassName::registerForSmarty()` after the class body.
+3. Do not invent per-method `|modifier` names for those statics.
+4. After registration changes, clear Smarty compile cache (site-specific temp path, e.g. `templates_c` under the PHP temp tree).
+
+### Anti-patterns
+
+- Registering only in `__construct` for a class used solely as a static helper on list pages.
+- Converting `{Class::method()}` to `{$var|method}` and registering one modifier per method (breaks when the class is never constructed; worse DX than class registration).
+- Assuming `CommerceProduct` registration covers `BasePrintProduct` template calls.
+
+Presto migration history and package-level notes:
+`$ARCH_ROOT/httpd/php8-smarty4-progress.md` (site overlay).

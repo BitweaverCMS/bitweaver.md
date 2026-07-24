@@ -39,6 +39,9 @@ BitSingleton  (kernel)
   └─ ProductCatalog, etc.
 ```
 
+Smarty 4 class registration for templates (`registerForSmarty`, require-time vs
+constructor) is documented in **`$BW_ROOT/kernel/arch.md`**.
+
 ---
 
 ## LibertyContent — Content Polymorphism
